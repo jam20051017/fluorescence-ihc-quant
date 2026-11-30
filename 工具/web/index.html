@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>荧光组化定量 · ImageJ</title>
+<style>
+:root{
+  --bg:#f5f7fa; --card:#ffffff; --line:#e6eaf1; --ink:#1c2330; --muted:#6d7789;
+  --accent:#2f6fd0; --accent-soft:#eaf1fc; --ok:#2c9c6a; --warn:#c9912a;
+  --radius:14px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg);color:var(--ink);font:14.5px/1.7 "Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;padding:36px 24px 72px;
+}
+.wrap{max-width:1120px;margin:0 auto}
+header{margin-bottom:26px}
+h1{font-size:24px;letter-spacing:.3px;font-weight:600}
+h1 span{color:var(--accent)}
+.sub{color:var(--muted);font-size:13.5px;margin-top:6px}
+.sub code{background:#eef1f6;padding:1px 6px;border-radius:5px;font-size:12.5px;color:#8a5a2a}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:0 1px 2px rgba(20,28,44,.04),0 8px 24px rgba(20,28,44,.04);padding:22px}
+.card + .card{margin-top:18px}
+.card h2{font-size:15px;font-weight:600;margin-bottom:14px;display:flex;align-items:center;gap:9px}
+.step{display:inline-flex;width:22px;height:22px;border-radius:7px;background:var(--accent-soft);
+  color:var(--accent);font-size:12px;align-items:center;justify-content:center;font-weight:700}
+
+/* 拖拽区 */
+#drop{border:1.5px dashed #c9d3e2;border-radius:12px;padding:38px 20px;text-align:center;
+  transition:all .18s cubic-bezier(.2,.8,.3,1);cursor:pointer;background:#fbfcfe}
+#drop:hover{border-color:var(--accent);background:var(--accent-soft)}
+#drop.over{border-color:var(--accent);background:var(--accent-soft);transform:scale(1.005)}
+#drop .big{font-size:15px;font-weight:600;margin-bottom:6px}
+#drop .hint{color:var(--muted);font-size:12.5px}
+
+/* 文件清单 */
+.tree{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.grp{background:#fbfcfe;border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-width:150px}
+.grp b{display:block;font-size:12.5px;color:var(--ink);margin-bottom:6px}
+.grp b i{font-style:normal;color:var(--muted);font-weight:400}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:11.5px;padding:2px 8px;border-radius:6px;background:#eaf1fc;color:#2b5aa0;
+  font-variant-numeric:tabular-nums}
+
+/* 控制条 */
+.controls{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-top:18px;
+  padding-top:18px;border-top:1px solid var(--line)}
+label.f{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--muted)}
+select{appearance:none;background:#fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M0 0l5 6 5-6z' fill='%236d7789'/></svg>") no-repeat right 11px center;
+  border:1px solid var(--line);border-radius:9px;padding:8px 30px 8px 11px;font:inherit;font-size:13px;color:var(--ink);cursor:pointer;min-width:190px}
+select:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.btn{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:9px 20px;font:inherit;
+  font-size:13.5px;font-weight:600;cursor:pointer;transition:transform .15s,box-shadow .15s,opacity .15s;
+  box-shadow:0 2px 8px rgba(47,111,208,.22)}
+.btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 6px 16px rgba(47,111,208,.28)}
+.btn:active:not(:disabled){transform:translateY(0)}
+.btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.btn.ghost{background:#fff;color:var(--accent);border:1px solid #c9dbf5;box-shadow:none}
+.btn.ghost:hover{background:var(--accent-soft)}
+
+.pathrow{display:flex;gap:10px;margin-top:12px;align-items:center}
+.pathrow input{flex:1;border:1px solid var(--line);border-radius:9px;padding:9px 12px;
+  font:inherit;font-size:13px;color:var(--ink);background:#fff}
+.pathrow input:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.pathrow .or{font-size:12px;color:var(--muted);white-space:nowrap}
+
+/* 进度 */
+#progress{display:none;margin-top:18px}
+#progress.on{display:block}
+.bar{height:5px;background:#eef1f6;border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4a86e0,#2f6fd0);
+  border-radius:99px;transition:width .25s ease}
+.ptext{font-size:12.5px;color:var(--muted);margin-top:8px;display:flex;justify-content:space-between}
+
+/* 结果表 */
+#result{display:none}
+#result.on{display:block}
+.tblwrap{max-height:520px;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:6px}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{background:#f7f9fc;font-weight:600;color:#3a4457;position:sticky;top:0;z-index:2;font-size:12.5px}
+tbody tr:hover{background:#fafbfd}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+.grptd{color:var(--muted);font-size:12.5px}
+tbody tr.first td{border-top:1px solid #eef1f6}
+
+.sumgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
+.sumcard{background:#fbfcfe;border:1px solid var(--line);border-radius:11px;padding:14px 16px;position:relative;overflow:hidden}
+.sumcard::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent);opacity:.55}
+.sumcard .g{font-size:12.5px;color:var(--muted)}
+.sumcard .v{font-size:20px;font-weight:600;letter-spacing:-.2px;margin-top:2px;font-variant-numeric:tabular-nums}
+.sumcard .d{font-size:12px;color:var(--muted);margin-top:2px}
+.anova{margin-top:14px;font-size:12.5px;color:var(--muted)}
+.anova b{color:var(--ink)}
+.toast{position:fixed;right:24px;bottom:24px;background:#22303f;color:#fff;padding:11px 18px;border-radius:10px;
+  font-size:13px;opacity:0;transform:translateY(8px);transition:all .22s;pointer-events:none;z-index:99}
+.toast.on{opacity:1;transform:translateY(0)}
+.foot{color:#98a1b0;font-size:12px;text-align:center;margin-top:36px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>荧光组化定量 <span>· ImageJ</span></h1>
+    <div class="sub">阈值与测量全部由 ImageJ 完成：<code>Auto Threshold</code> → <code>Analyze &gt; Measure</code>，本工具只负责批量跑和出表。</div>
+  </header>
+
+  <div class="card">
+    <h2><span class="step">1</span>把图片文件夹拖进来</h2>
+    <div id="drop">
+      <div class="big">拖入文件夹，或点击选择</div>
+      <div class="hint">一个子文件夹 = 一个分组；支持 jpg / jpeg / tif / png</div>
+      <input type="file" id="picker" webkitdirectory directory multiple hidden>
+      <input type="file" id="picker2" accept="image/*" multiple hidden>
+    </div>
+    <div class="tree" id="tree"></div>
+
+    <div class="controls">
+      <label class="f">阈值算法
+        <select id="algo">
+          <option value="Default">Default（ImageJ 默认）</option>
+          <option value="Otsu">Otsu</option>
+          <option value="IsoData">IsoData</option>
+          <option value="IJ_IsoData">IJ_IsoData</option>
+          <option value="Triangle">Triangle</option>
+          <option value="Huang">Huang</option>
+          <option value="Li">Li</option>
+          <option value="MaxEntropy">MaxEntropy</option>
+          <option value="Mean">Mean</option>
+          <option value="MinError">MinError(I)</option>
+          <option value="Moments">Moments</option>
+          <option value="RenyiEntropy">RenyiEntropy</option>
+          <option value="Yen">Yen</option>
+        </select>
+      </label>
+      <label class="f">分析通道
+        <select id="chan">
+          <option value="M">合并图拆 Red 通道</option>
+          <option value="R">只用红通道图片（-R）</option>
+          <option value="A">全部图片（不拆分）</option>
+        </select>
+      </label>
+      <button class="btn" id="run" disabled>开始分析</button>
+      <button class="btn ghost" id="reset" style="display:none">重新选图</button>
+    </div>
+
+    <div class="pathrow">
+      <span class="or">或者直接读本地文件夹：</span>
+      <input id="dirpath" placeholder="粘贴路径，例如  D:\实验\荧光组化  （子文件夹 = 分组）">
+      <button class="btn ghost" id="scan">扫描并出表</button>
+    </div>
+
+    <div id="progress">
+      <div class="bar"><i id="barfill"></i></div>
+      <div class="ptext"><span id="ptext">准备中…</span><span id="pcount">0 / 0</span></div>
+    </div>
+  </div>
+
+  <div class="card" id="result">
+    <h2><span class="step">2</span>结果</h2>
+    <div class="tblwrap">
+      <table>
+        <thead><tr>
+          <th>分组</th><th>样本</th><th>阈值</th><th style="text-align:right">阳性面积 Area (px)</th>
+          <th style="text-align:right">IOD</th><th style="text-align:right">IOD / 待测面积</th>
+          <th style="text-align:right">面积占比 (%)</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="sumgrid" id="sum"></div>
+    <div class="anova" id="anova"></div>
+    <div style="margin-top:20px;display:flex;gap:10px">
+      <button class="btn" id="export">导出 Excel</button>
+      <button class="btn ghost" id="again">再跑一批</button>
+    </div>
+  </div>
+
+  <div class="foot">本工具的计算内核为 ImageJ（ij.jar），未使用任何自研阈值或测量逻辑</div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const drop = $('#drop'), tree = $('#tree'), runBtn = $('#run');
+let files = [];          // {file, group, sample, path}
+let results = [];
+
+/* ---------- 工具函数 ---------- */
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('on'), 2200);
+}
+function groupName(dir){
+  const d = (dir || '').trim();
+  if (!d) return '未分组';
+  if (/对照|正常|control|ctrl|sham|vehicle|^1[.\s\-_]?$/i.test(d)) return '对照组';
+  if (/模型|model|^2[.\s\-_]?$/i.test(d)) return '模型组';
+  if (/治疗|treat|drug|^3[.\s\-_]?$/i.test(d)) return '治疗组';
+  return d.replace(/^\d+[.\s\-_]+/, '') || d;
+}
+function sampleName(n){
+  return n.replace(/\.(jpe?g|tif?f|png|bmp)$/i, '')
+          .replace(/[-_](400|200|100)?[-_]?[BbMmRrGg]$/, '')
+          .replace(/[-_](B|M|R|G)$/i, '');
+}
+function natSort(a,b){
+  return a.localeCompare(b, 'zh', {numeric:true, sensitivity:'base'});
+}
+
+/* ---------- 接收文件 ---------- */
+function addFiles(list){
+  const seen = new Set(files.map(f => f.path + '|' + f.file.name + f.file.size));
+  let added = 0;
+  for (const it of list){
+    if (!/\.(jpe?g|tif?f|png|bmp)$/i.test(it.file.name)) continue;
+    const key = it.path + '|' + it.file.name + it.file.size;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const parts = (it.path || it.file.webkitRelativePath || '').split('/').filter(Boolean);
+    const dir = parts.length > 1 ? parts[0] : '';
+    files.push({file: it.file, group: groupName(dir), sample: sampleName(it.file.name), path: it.path || ''});
+    added++;
+  }
+  renderTree();
+  runBtn.disabled = files.length === 0;
+  if (added) toast(`已加入 ${added} 张图片`);
+}
+
+function renderTree(){
+  const byGroup = {};
+  files.forEach(f => (byGroup[f.group] = byGroup[f.group] || []).push(f));
+  const keys = Object.keys(byGroup).sort(natSort);
+  tree.innerHTML = keys.map(g => {
+    const list = byGroup[g].sort((a,b)=>natSort(a.sample,b.sample));
+    return `<div class="grp"><b>${g} <i>· ${list.length} 张</i></b>
+      <div class="chips">${list.map(f=>`<span class="chip">${f.sample}</span>`).join('')}</div></div>`;
+  }).join('');
+}
+
+/* 拖拽 */
+drop.addEventListener('click', e => {
+  if (e.target.tagName === 'INPUT') return;
+  $('#picker').click();
+});
+$('#picker').addEventListener('change', e => {
+  const arr = [...e.target.files].map(f => ({file:f, path:f.webkitRelativePath || f.name}));
+  addFiles(arr);
+});
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', async e => {
+  e.preventDefault(); drop.classList.remove('over');
+  const items = [...e.dataTransfer.items];
+  const out = [];
+  const walk = async (entry, prefix) => {
+    if (entry.isFile){
+      const f = await new Promise(res => entry.file(res));
+      out.push({file: f, path: prefix + entry.name});
+    } else if (entry.isDirectory){
+      const reader = entry.createReader();
+      let batch;
+      do {
+        batch = await new Promise(res => reader.readEntries(res));
+        for (const en of batch) await walk(en, prefix + entry.name + '/');
+      } while (batch.length);
+    }
+  };
+  for (const it of items){
+    const entry = it.webkitGetAsEntry && it.webkitGetAsEntry();
+    if (entry) await walk(entry, '');
+    else if (it.kind === 'file'){ const f = it.getAsFile(); out.push({file:f, path:f.name}); }
+  }
+  addFiles(out);
+});
+
+/* ---------- 分析 ---------- */
+runBtn.addEventListener('click', async () => {
+  const algo = $('#algo').value, chan = $('#chan').value;
+  let list = files.slice();
+  if (chan === 'M'){
+    const m = list.filter(f => /[-_]M\.(jpe?g|tif?f|png|bmp)$/i.test(f.file.name));
+    if (m.length) list = m;
+  } else if (chan === 'R'){
+    const r = list.filter(f => /[-_]R\.(jpe?g|tif?f|png|bmp)$/i.test(f.file.name));
+    if (r.length) list = r;
+  }
+  list.sort((a,b)=> natSort(a.group,b.group) || natSort(a.sample,b.sample));
+
+  runBtn.disabled = true;
+  $('#progress').classList.add('on');
+  $('#result').classList.remove('on');
+  results = [];
+  let done = 0;
+  const total = list.length;
+  $('#pcount').textContent = `0 / ${total}`;
+  $('#barfill').style.width = '0%';
+
+  const queue = list.slice();
+  const worker = async () => {
+    while (queue.length){
+      const item = queue.shift();
+      $('#ptext').textContent = `正在分析 ${item.sample}…`;
+      try {
+        const buf = await item.file.arrayBuffer();
+        const r = await fetch('/api/one', {
+          method:'POST', body: buf,
+          headers: {
+            'X-File-Name': encodeURIComponent(item.file.name),
+            'X-Algo': algo,
+            'X-Channel': 'R'
+          }
+        });
+        const j = await r.json();
+        if (j.ok) results.push({...item, ...j});
+        else toast(`${item.sample}: ${j.error}`);
+      } catch(err){ toast(`${item.sample} 分析失败`); }
+      done++;
+      $('#pcount').textContent = `${done} / ${total}`;
+      $('#barfill').style.width = (done/total*100).toFixed(1) + '%';
+    }
+  };
+  await Promise.all(Array.from({length: Math.min(3, total)}, worker));
+
+  renderResults();
+  runBtn.disabled = false;
+  $('#ptext').textContent = `完成，共 ${results.length} 张`;
+});
+
+/* ---------- 渲染 ---------- */
+function fmt(n, d=0){ return Number(n).toLocaleString('zh-CN',{minimumFractionDigits:d, maximumFractionDigits:d}); }
+
+function renderResults(){
+  if (!results.length){ toast('没有可用的结果'); return; }
+  results.sort((a,b)=> natSort(a.group,b.group) || natSort(a.sample,b.sample));
+  let html = '', lastG = null;
+  for (const r of results){
+    const first = r.group !== lastG; lastG = r.group;
+    html += `<tr class="${first?'first':''}">
+      <td class="grptd">${first ? r.group : ''}</td>
+      <td>${r.sample}</td>
+      <td class="n">${r.thr.toFixed(0)}</td>
+      <td class="n">${fmt(r.area)}</td>
+      <td class="n">${fmt(r.iod)}</td>
+      <td class="n">${r.perArea.toFixed(4)}</td>
+      <td class="n">${r.pct.toFixed(2)}</td>
+    </tr>`;
+  }
+  $('#tbody').innerHTML = html;
+
+  // 分组汇总
+  const byG = {};
+  results.forEach(r => (byG[r.group] = byG[r.group] || []).push(r.perArea));
+  const gs = Object.keys(byG).sort(natSort);
+  const base = byG[gs[0]] ? mean(byG[gs[0]]) : 1;
+  $('#sum').innerHTML = gs.map(g => {
+    const v = byG[g], m = mean(v), s = sd(v);
+    return `<div class="sumcard">
+      <div class="g">${g}</div>
+      <div class="v">${m.toFixed(3)} <span style="font-size:12px;color:#8a93a3">± ${s.toFixed(3)}</span></div>
+      <div class="d">n=${v.length} · 相对 ${(m/base).toFixed(2)}×</div>
+    </div>`;
+  }).join('');
+
+  // ANOVA
+  if (gs.length >= 2){
+    const F = anovaF(gs.map(g => byG[g]));
+    $('#anova').innerHTML = `单因素方差分析：<b>F = ${F.F.toFixed(2)}，P = ${F.p.toFixed(4)}</b>
+      ${F.p < 0.05 ? '（差异显著）' : '（差异不显著）'} · 每组 n=${gs.map(g=>byG[g].length).join('/')}`;
+  } else $('#anova').textContent = '';
+
+  $('#result').classList.add('on');
+  $('#reset').style.display = 'inline-block';
+}
+
+function mean(a){ return a.reduce((x,y)=>x+y,0)/a.length; }
+function sd(a){ if(a.length<2) return 0; const m=mean(a); return Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(a.length-1)); }
+function betacf(a,b,x){
+  const MAXIT=200, EPS=3e-12, FPMIN=1e-300;
+  let qab=a+b, qap=a+1, qam=a-1, c=1, d=1-qab*x/qap;
+  if(Math.abs(d)<FPMIN) d=FPMIN; d=1/d; let h=d;
+  for(let m=1;m<=MAXIT;m++){
+    const m2=2*m;
+    let aa=m*(b-m)*x/((qam+m2)*(a+m2));
+    d=1+aa*d; if(Math.abs(d)<FPMIN)d=FPMIN;
+    c=1+aa/c; if(Math.abs(c)<FPMIN)c=FPMIN;
+    d=1/d; h*=d*c;
+    aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));
+    d=1+aa*d; if(Math.abs(d)<FPMIN)d=FPMIN;
+    c=1+aa/c; if(Math.abs(c)<FPMIN)c=FPMIN;
+    d=1/d; const del=d*c; h*=del;
+    if(Math.abs(del-1)<EPS) break;
+  }
+  return h;
+}
+function betai(a,b,x){
+  if(x<=0) return 0; if(x>=1) return 1;
+  const bt=Math.exp(gammaln(a+b)-gammaln(a)-gammaln(b)+a*Math.log(x)+b*Math.log(1-x));
+  return x<(a+1)/(a+b+2) ? bt*betacf(a,b,x)/a : 1-bt*betacf(b,a,1-x)/b;
+}
+function gammaln(z){
+  const g=[76.18009172947146,-86.50532032941677,24.01409824083091,-1.231739572450155,0.1208650973866179e-2,-0.5395239384953e-5];
+  let x=z,y=z,tmp=x+5.5; tmp-=(x+0.5)*Math.log(tmp);
+  let ser=1.000000000190015;
+  for(let j=0;j<6;j++) ser+=g[j]/++y;
+  return -tmp+Math.log(2.5066282746310005*ser/x);
+}
+function anovaF(groups){
+  const k=groups.length, N=groups.reduce((s,g)=>s+g.length,0);
+  const grand=mean(groups.flat());
+  let ssb=0,ssw=0;
+  groups.forEach(g=>{ const m=mean(g); ssb+=g.length*(m-grand)**2; g.forEach(x=>ssw+=(x-m)**2); });
+  const dfb=k-1, dfw=N-k;
+  const F=(ssb/dfb)/(ssw/dfw);
+  const p=1-betai(dfb/2, dfw/2, dfb*F/(dfb*F+dfw));
+  return {F,p};
+}
+
+/* ---------- 导出 ---------- */
+$('#export').addEventListener('click', async () => {
+  if (!results.length) return;
+  const head = ['分组','样本','图像','阈值','阳性面积Area(px)','阳性光累计密度值IOD',
+                '样本待测面积(px)','IOD/待测面积','阳性面积占比(%)','平均荧光强度'];
+  const lines = [head.join('\t')];
+  results.sort((a,b)=> natSort(a.group,b.group) || natSort(a.sample,b.sample));
+  results.forEach(r => {
+    lines.push([r.group, r.sample, r.name, r.thr.toFixed(0), r.area.toFixed(0), r.iod.toFixed(0),
+                r.whole.toFixed(0), r.perArea.toFixed(4), r.pct.toFixed(2), r.mean.toFixed(2)].join('\t'));
+  });
+  const resp = await fetch('/api/export', {
+    method:'POST', body: lines.join('\n'),
+    headers:{'Content-Type':'text/plain; charset=utf-8','X-Save-Name': encodeURIComponent('荧光组化定量结果')}
+  });
+  const blob = await resp.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '荧光组化定量结果.xlsx';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast('已导出 Excel');
+});
+
+$('#again').addEventListener('click', () => location.reload());
+$('#reset').addEventListener('click', () => location.reload());
+
+/* ---------- 直接扫描本地路径 ---------- */
+$('#scan').addEventListener('click', async () => {
+  const dir = $('#dirpath').value.trim();
+  if (!dir){ toast('先粘贴一个文件夹路径'); return; }
+  const algo = $('#algo').value, chan = $('#chan').value;
+  const btn = $('#scan');
+  btn.disabled = true; btn.textContent = '分析中…';
+  $('#progress').classList.add('on');
+  $('#result').classList.remove('on');
+  $('#ptext').textContent = 'ImageJ 正在逐张测量…';
+  $('#barfill').style.width = '35%';
+  try {
+    const r = await fetch('/api/scan', {
+      method:'POST',
+      headers:{'X-Dir': encodeURIComponent(dir), 'X-Algo': algo, 'X-Channel': chan}
+    });
+    const j = await r.json();
+    $('#barfill').style.width = '100%';
+    if (!j.ok || !j.items || !j.items.length){
+      toast(j.error || '这个文件夹里没找到图片'); return;
+    }
+    results = j.items.map(it => ({...it, file:{name: it.name}}));
+    $('#pcount').textContent = `${results.length} 张`;
+    $('#ptext').textContent = `完成，共 ${results.length} 张`;
+    renderResults();
+  } catch(e){
+    toast('扫描失败：' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '扫描并出表';
+  }
+});
+
+/* ---------- 演示数据（?demo=1，仅用于界面自检） ---------- */
+if (location.search.includes('demo=1')){
+  const G = ['对照组','模型组','治疗组'];
+  const vals = [[5.20,4.99,2.01],[13.50,15.05,12.36],[10.34,3.32,8.40]];
+  results = [];
+  G.forEach((g,gi)=> vals[gi].forEach((v,i)=>{
+    const area = Math.round(v*23360), iod = area*(50+gi*20);
+    results.push({group:g, sample:`${gi+1}-${i+1}`, name:`${gi+1}-${i+1}-400-M.jpeg`,
+      thr:47, area, iod, whole:1881600, perArea:v, pct:area/1881600*100, mean:80});
+  }));
+  renderResults();
+}
+
+</script>
+</body>
+</html>
