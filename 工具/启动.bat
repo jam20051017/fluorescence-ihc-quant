@@ -1,18 +1,26 @@
 @echo off
-chcp 65001 >nul
-title è§å…‰ç»„åŒ–å®šé‡å·¥å…· - ImageJ
+setlocal
 cd /d "%~dp0"
-
+chcp 936 >nul 2>nul
+title Ó«¹â×é»¯¶¨Á¿¹¤¾ß - ImageJ
 echo.
-echo   è§å…‰ç»„åŒ–å®šé‡å·¥å…·ï¼ˆImageJ å†…æ ¸ï¼‰
+echo   Ó«¹â×é»¯¶¨Á¿¹¤¾ß£¨ImageJ ÄÚºË£©
 echo   ---------------------------------
-echo   æµè§ˆå™¨ä¼šè‡ªåŠ¨æ‰“å¼€ http://127.0.0.1:8765/
-echo   å¦‚æœæ²¡å¼¹å‡ºï¼Œæ‰‹åŠ¨å¤åˆ¶ä¸Šé¢åœ°å€åˆ°æµè§ˆå™¨ã€‚
-echo   å…³é—­æœ¬çª—å£å³é€€å‡ºå·¥å…·ã€‚
+echo   ÕıÔÚÆô¶¯£¬ä¯ÀÀÆ÷ÉÔºó»á×Ô¶¯´ò¿ª
+echo   ¹Ø±Õ±¾´°¿Ú¼´ÍË³ö¹¤¾ß
 echo.
 
-java --add-modules jdk.httpserver -cp "classes;lib\ij.jar" ToolApp
+where java >nul 2>nul
+if errorlevel 1 (
+  echo   [´íÎó] ÕÒ²»µ½ java£¬ÇëÏÈ°²×° Java 21 ²¢¼ÓÈë PATH
+  echo.
+  pause
+  exit /b 1
+)
+
+java -Dstdout.encoding=GBK -Dstderr.encoding=GBK --add-modules jdk.httpserver -cp "classes;lib\ij.jar" ToolApp
 
 echo.
-echo å·¥å…·å·²é€€å‡ºã€‚
+echo   [ÌáÊ¾] ³ÌĞòÒÑÍË³ö£¬´íÎóÂë %errorlevel%
+echo   ÈôÉÏÒ»ĞĞ²»ÊÇ 0£¬Çë°Ñ±¾´°¿Ú½ØÍ¼·¢¸ø¿ª·¢Õß
 pause

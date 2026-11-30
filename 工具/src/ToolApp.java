@@ -27,7 +27,21 @@ public class ToolApp {
     static int PORT = 8765;
     static Path WEB;
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+        try {
+            start();
+        } catch (Throwable t) {
+            t.printStackTrace();
+            try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(
+                    new FileOutputStream("启动错误.txt"), StandardCharsets.UTF_8))) {
+                t.printStackTrace(pw);
+            } catch (Exception ignore) { }
+            System.out.println();
+            System.out.println("[启动失败] 详情已写入 工具\\启动错误.txt，请把它发给开发者");
+        }
+    }
+
+    static void start() throws Exception {
         System.setProperty("java.awt.headless", "true");
         Path base = Paths.get(System.getProperty("user.dir"));
         if (!Files.exists(base.resolve("web"))) {
@@ -49,6 +63,7 @@ public class ToolApp {
 
         server.createContext("/", ToolApp::staticHandler);
         server.createContext("/api/one", ToolApp::analyzeHandler);
+        server.createContext("/api/reone", ToolApp::reoneHandler);
         server.createContext("/api/scan", ToolApp::scanHandler);
         server.createContext("/api/export", ToolApp::exportHandler);
         server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(4));
@@ -84,6 +99,35 @@ public class ToolApp {
         try (OutputStream os = ex.getResponseBody()) { os.write(body); }
     }
 
+    // ---------------- 按路径 + 指定阈值重算（手动调阈值用） ----------------
+    static void reoneHandler(HttpExchange ex) throws IOException {
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) { send(ex, 405, "text/plain", "".getBytes()); return; }
+        String json;
+        try {
+            String path = URLDecoder.decode(ex.getRequestHeaders().getFirst("X-Path"), "UTF-8");
+            double thr = Double.parseDouble(ex.getRequestHeaders().getFirst("X-Thr"));
+            String chan = ex.getRequestHeaders().getFirst("X-Channel");
+            ImagePlus imp = IJ.openImage(path);
+            if (imp == null) { json = "{\"ok\":false,\"error\":\"无法读取图片\"}"; return; }
+            try {
+                ImageProcessor base;
+                if (imp.getType() == ImagePlus.COLOR_RGB && !"A".equals(chan)) {
+                    byte[] red = ((ColorProcessor) imp.getProcessor()).getChannel(1);
+                    base = new ByteProcessor(imp.getWidth(), imp.getHeight(), red, null);
+                } else {
+                    base = imp.getProcessor();
+                }
+                String r = measure(base.convertToByte(true), new File(path).getName(), "Fixed" + thr, "Red通道");
+                json = r.replaceFirst("^\\{\"ok\":true,", "{\"ok\":true,\"path\":\"" + esc(path.replace("\\", "/")) + "\",");
+            } finally {
+                imp.flush();
+            }
+        } catch (Exception e) {
+            json = "{\"ok\":false,\"error\":\"" + esc(e.toString()) + "\"}";
+        }
+        send(ex, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
+    }
+
     // ---------------- 扫描本地文件夹 ----------------
     static void scanHandler(HttpExchange ex) throws IOException {
         if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) { send(ex, 405, "text/plain", "".getBytes()); return; }
@@ -110,9 +154,9 @@ public class ToolApp {
 
     static String groupOf(String dirName) {
         if (dirName == null || dirName.isEmpty()) return "未分组";
-        if (dirName.matches("(?i).*(对照|正常|control|ctrl|sham|vehicle).*")) return "对照组";
-        if (dirName.matches("(?i).*(模型|model).*")) return "模型组";
-        if (dirName.matches("(?i).*(治疗|treat|drug).*")) return "治疗组";
+        if (dirName.matches("(?i).*(对照|正常|control|ctrl|sham|vehicle).*")) return "1.对照组";
+        if (dirName.matches("(?i).*(模型|model).*")) return "2.模型组";
+        if (dirName.matches("(?i).*(治疗|treat|drug).*")) return "3.治疗组";
         return dirName.replaceFirst("^\\d+[.\\s\\-_]+", "");
     }
 
@@ -169,7 +213,8 @@ public class ToolApp {
                     String r = measure(base.convertToByte(true), name, algo, "Red通道");
                     if (r.startsWith("{\"ok\":true")) {
                         arr.append(ok > 0 ? "," : "").append(r.replaceFirst("^\\{\"ok\":true,",
-                                "{\"ok\":true,\"group\":\"" + esc(gname) + "\",\"sample\":\"" + esc(sample) + "\","));
+                                "{\"ok\":true,\"group\":\"" + esc(gname) + "\",\"sample\":\"" + esc(sample)
+                                        + "\",\"path\":\"" + esc(f.getAbsolutePath().replace("\\", "/")) + "\","));
                         ok++;
                     } else fail++;
                 } finally {

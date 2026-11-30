@@ -53,7 +53,11 @@ public class Xlsx {
                 String ref = col(c) + (r + 1);
                 String v = row[c];
                 int style = r == 0 ? 1 : 0;
-                if (isNum(v)) {
+                if (v != null && v.startsWith("=")) {
+                    // 公式：模板 E 列就是 =C2/D2
+                    sd.append("<c r=\"").append(ref).append("\" s=\"").append(style)
+                      .append("\"><f>").append(esc(v.substring(1))).append("</f></c>");
+                } else if (isNum(v)) {
                     sd.append("<c r=\"").append(ref).append("\" s=\"").append(style)
                       .append("\"><v>").append(v).append("</v></c>");
                 } else if (v.isEmpty()) {

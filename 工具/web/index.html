@@ -68,6 +68,11 @@ select:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
 .pathrow input:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
 .pathrow .or{font-size:12px;color:var(--muted);white-space:nowrap}
 
+.thrin{width:56px;border:1px solid #dbe2ec;border-radius:6px;padding:3px 5px;font:inherit;
+  font-size:12.5px;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums;background:#fff}
+.thrin:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.thrin::-webkit-outer-spin-button,.thrin::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+
 /* 进度 */
 #progress{display:none;margin-top:18px}
 #progress.on{display:block}
@@ -338,19 +343,25 @@ function renderResults(){
   if (!results.length){ toast('没有可用的结果'); return; }
   results.sort((a,b)=> natSort(a.group,b.group) || natSort(a.sample,b.sample));
   let html = '', lastG = null;
-  for (const r of results){
+  results.forEach((r, idx) => {
     const first = r.group !== lastG; lastG = r.group;
+    const thrCell = r.path
+      ? `<input class="thrin" type="number" min="0" max="255" value="${r.thr.toFixed(0)}" data-i="${idx}">`
+      : `<span>${r.thr.toFixed(0)}</span>`;
     html += `<tr class="${first?'first':''}">
       <td class="grptd">${first ? r.group : ''}</td>
       <td>${r.sample}</td>
-      <td class="n">${r.thr.toFixed(0)}</td>
+      <td class="n">${thrCell}</td>
       <td class="n">${fmt(r.area)}</td>
       <td class="n">${fmt(r.iod)}</td>
       <td class="n">${r.perArea.toFixed(4)}</td>
       <td class="n">${r.pct.toFixed(2)}</td>
     </tr>`;
-  }
+  });
   $('#tbody').innerHTML = html;
+  $('#tbody').querySelectorAll('.thrin').forEach(inp => {
+    inp.addEventListener('change', e => recompute(parseInt(e.target.dataset.i), e.target.value));
+  });
 
   // 分组汇总
   const byG = {};
@@ -423,26 +434,46 @@ function anovaF(groups){
 /* ---------- 导出 ---------- */
 $('#export').addEventListener('click', async () => {
   if (!results.length) return;
-  const head = ['分组','样本','图像','阈值','阳性面积Area(px)','阳性光累计密度值IOD',
-                '样本待测面积(px)','IOD/待测面积','阳性面积占比(%)','平均荧光强度'];
+  // 严格按 templates 的数据.xlsx：A 分组 / B 阳性面积Area / C IOD / D 样本待测面积 / E =C/D
+  const head = ['分组', '       阳性面积Area', '   阳性光累计密度值IOD',
+                '样本待测面积', '阳性光累计密度值/待测面积'];
   const lines = [head.join('\t')];
   results.sort((a,b)=> natSort(a.group,b.group) || natSort(a.sample,b.sample));
-  results.forEach(r => {
-    lines.push([r.group, r.sample, r.name, r.thr.toFixed(0), r.area.toFixed(0), r.iod.toFixed(0),
-                r.whole.toFixed(0), r.perArea.toFixed(4), r.pct.toFixed(2), r.mean.toFixed(2)].join('\t'));
+  results.forEach((r, i) => {
+    const row = i + 2;   // 第 1 行是表头
+    lines.push([r.group, r.area.toFixed(0), r.iod.toFixed(0), r.whole.toFixed(0),
+                `=C${row}/D${row}`].join('\t'));
   });
   const resp = await fetch('/api/export', {
     method:'POST', body: lines.join('\n'),
-    headers:{'Content-Type':'text/plain; charset=utf-8','X-Save-Name': encodeURIComponent('荧光组化定量结果')}
+    headers:{'Content-Type':'text/plain; charset=utf-8','X-Save-Name': encodeURIComponent('数据')}
   });
   const blob = await resp.blob();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = '荧光组化定量结果.xlsx';
+  a.download = '数据.xlsx';
   a.click();
   URL.revokeObjectURL(a.href);
   toast('已导出 Excel');
 });
+
+/* ---------- 单行改阈值重算 ---------- */
+async function recompute(idx, val){
+  const r = results[idx];
+  if (!r || !r.path) return;
+  const thr = Number(val);
+  if (!Number.isFinite(thr) || thr < 0 || thr > 255){ toast('阈值要在 0~255 之间'); return; }
+  try {
+    const resp = await fetch('/api/reone', {
+      method:'POST',
+      headers:{'X-Path': encodeURIComponent(r.path), 'X-Thr': String(thr), 'X-Channel': $('#chan').value}
+    });
+    const j = await resp.json();
+    if (!j.ok){ toast(j.error || '重算失败'); return; }
+    Object.assign(r, j, {path: r.path, group: r.group, sample: r.sample});
+    renderResults();
+  } catch(e){ toast('重算失败'); }
+}
 
 $('#again').addEventListener('click', () => location.reload());
 $('#reset').addEventListener('click', () => location.reload());
@@ -486,7 +517,7 @@ if (location.search.includes('demo=1')){
   results = [];
   G.forEach((g,gi)=> vals[gi].forEach((v,i)=>{
     const area = Math.round(v*23360), iod = area*(50+gi*20);
-    results.push({group:g, sample:`${gi+1}-${i+1}`, name:`${gi+1}-${i+1}-400-M.jpeg`,
+    results.push({group:g, sample:`${gi+1}-${i+1}`, name:`${gi+1}-${i+1}-400-M.jpeg`, path:'demo',
       thr:47, area, iod, whole:1881600, perArea:v, pct:area/1881600*100, mean:80});
   }));
   renderResults();

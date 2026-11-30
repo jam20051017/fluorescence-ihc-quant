@@ -63,7 +63,41 @@ javac -encoding UTF-8 --add-modules jdk.httpserver -cp "lib\ij.jar" -d classes s
 
 ## 常见问题
 
+- **双击没反应 / 窗口一闪就没了**：先看 `工具\启动错误.txt`（程序崩溃时会自动写）；
+  还没有的话，在文件管理器地址栏输入 `cmd` 回车，敲下面这行看报什么错：
+  ```
+  java --add-modules jdk.httpserver -cp "classes;lib\ij.jar" ToolApp
+  ```
 - **端口被占**：会自动往后找 8766、8767…，以命令行窗口打印的地址为准。
 - **没弹浏览器**：手动打开窗口里显示的 `http://127.0.0.1:8765/`。
 - **某个算法报错**：少数算法（Minimum、Shanbhag）在低对比图上算不出阈值，换 Default 或 Otsu。
-- **杀毒软件拦 java**：这是本地 Java 程序，监听 127.0.0.1，不联网。
+- **杀毒软件拦 java**：这是本地 Java 程序，只监听 127.0.0.1，不联网。
+
+> `启动.bat` 必须保存为 **CRLF 换行 + GBK 编码**。用编辑器改过之后如果又启动不了，
+> 八成是被存成了 LF 或 UTF-8，按这个格式另存一次即可。
+
+## 打包给别人
+
+发布包在项目根目录：`荧光组化定量工具.zip`（约 32 MB），解压即用，**对方不用装 Java**。
+
+里面结构：
+
+```
+荧光组化定量工具/
+├─ 启动.bat         指向内置 runtime，找不到才回退系统 java
+├─ 使用说明.txt
+├─ app/             classes
+├─ lib/ij.jar
+├─ web/
+└─ runtime/         jlink 生成的精简 JRE（java.base + java.desktop + jdk.httpserver）
+```
+
+重新打包（改了代码之后）：
+
+```bat
+jlink --add-modules java.base,java.desktop,jdk.httpserver --strip-debug ^
+  --no-header-files --no-man-pages --compress=zip-6 --output runtime
+```
+
+然后把 `classes→app`、`lib`、`web`、`runtime`、`启动.bat`、`使用说明.txt` 放进同一个文件夹压缩。
+
