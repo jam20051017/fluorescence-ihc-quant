@@ -24,6 +24,8 @@ import java.util.zip.*;
  */
 public class ToolApp {
 
+    static final String APP = "荧光定量工具";
+    static final String VER = "2026-12-09";
     static int PORT = 8765;
     static Path WEB;
 
@@ -61,16 +63,17 @@ public class ToolApp {
         }
         if (server == null) { System.err.println("端口被占用"); return; }
 
-        server.createContext("/", ToolApp::staticHandler);
-        server.createContext("/api/one", ToolApp::analyzeHandler);
-        server.createContext("/api/reone", ToolApp::reoneHandler);
-        server.createContext("/api/scan", ToolApp::scanHandler);
-        server.createContext("/api/export", ToolApp::exportHandler);
-        server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(4));
+        server.createContext("/", guard(ToolApp::staticHandler));
+        server.createContext("/api/ping", guard(ToolApp::pingHandler));
+        server.createContext("/api/one", guard(ToolApp::analyzeHandler));
+        server.createContext("/api/reone", guard(ToolApp::reoneHandler));
+        server.createContext("/api/scan", guard(ToolApp::scanHandler));
+        server.createContext("/api/export", guard(ToolApp::exportHandler));
+        server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(2));
         server.start();
 
         String url = "http://127.0.0.1:" + PORT + "/";
-        System.out.println("荧光组化定量工具已启动: " + url);
+        System.out.println("荧光定量工具已启动: " + url);
         System.out.println("关闭本窗口即退出工具。");
         openBrowser(url);
     }
@@ -87,6 +90,8 @@ public class ToolApp {
         if (path.equals("/")) path = "/index.html";
         Path f = WEB.resolve(path.substring(1)).normalize();
         if (!f.startsWith(WEB) || !Files.exists(f)) { send(ex, 404, "text/plain", "not found".getBytes()); return; }
+        ex.getResponseHeaders().set("Cache-Control", "no-store, no-cache, must-revalidate");
+        ex.getResponseHeaders().set("Pragma", "no-cache");
         String ct = path.endsWith(".css") ? "text/css; charset=utf-8"
                 : path.endsWith(".js") ? "application/javascript; charset=utf-8"
                 : path.endsWith(".html") ? "text/html; charset=utf-8" : "application/octet-stream";
@@ -97,6 +102,71 @@ public class ToolApp {
         ex.getResponseHeaders().set("Content-Type", ct);
         ex.sendResponseHeaders(code, body.length);
         try (OutputStream os = ex.getResponseBody()) { os.write(body); }
+    }
+
+    static Map<String, String> query(String raw) throws UnsupportedEncodingException {
+        Map<String, String> m = new HashMap<>();
+        if (raw == null || raw.isEmpty()) return m;
+        for (String kv : raw.split("&")) {
+            int i = kv.indexOf('=');
+            String k = i < 0 ? kv : kv.substring(0, i);
+            String v = i < 0 ? "" : kv.substring(i + 1);
+            m.put(URLDecoder.decode(k, "UTF-8"), URLDecoder.decode(v, "UTF-8"));
+        }
+        return m;
+    }
+
+    /** 兜底：任何未捕获异常都转成 JSON 返回，避免浏览器只看到"失败" */
+    interface Body { void run(HttpExchange ex) throws Exception; }
+
+    static HttpHandler guard(Body body) {
+        return ex -> {
+            try {
+                body.run(ex);
+            } catch (Throwable t) {
+                logError(t);
+                try {
+                    String msg = t.getClass().getSimpleName() + ": "
+                            + (t.getMessage() == null ? "" : t.getMessage());
+                    byte[] b = ("{\"ok\":false,\"error\":\"" + esc(msg) + "\"}")
+                            .getBytes(StandardCharsets.UTF_8);
+                    ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                    ex.sendResponseHeaders(200, b.length);
+                    try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+                } catch (Throwable ignore) { }
+            } finally {
+                try { ex.close(); } catch (Throwable ignore) { }
+            }
+        };
+    }
+
+    static void logError(Throwable t) {
+        try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(
+                new FileOutputStream("错误日志.txt", true), StandardCharsets.UTF_8))) {
+            pw.println("[" + new java.util.Date() + "]");
+            t.printStackTrace(pw);
+        } catch (Throwable ignore) { }
+    }
+
+    /** 自检：返回进程信息，并真跑一次 ImageJ 阈值，确认内核可用 */
+    static void pingHandler(HttpExchange ex) throws Exception {
+        String ij;
+        try {
+            byte[] px = new byte[64 * 64];
+            for (int i = 0; i < px.length; i++) px[i] = (byte) (i % 256);
+            ByteProcessor bp = new ByteProcessor(64, 64, px, null);
+            bp.setAutoThreshold("Default", true, ImageProcessor.NO_LUT_UPDATE);
+            ij = "ImageJ OK, 测试阈值=" + (int) bp.getMinThreshold();
+        } catch (Throwable t) {
+            ij = "ImageJ 异常: " + t;
+        }
+        Runtime rt = Runtime.getRuntime();
+        String json = String.format(Locale.US,
+                "{\"ok\":true,\"app\":\"%s\",\"ver\":\"%s\",\"port\":%d,\"java\":\"%s\","
+                        + "\"maxMemMB\":%d,\"freeMemMB\":%d,\"imagej\":\"%s\",\"dir\":\"%s\"}",
+                APP, VER, PORT, esc(System.getProperty("java.version")),
+                rt.maxMemory() >> 20, rt.freeMemory() >> 20, esc(ij), esc(WEB.toString()));
+        send(ex, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
     }
 
     // ---------------- 按路径 + 指定阈值重算（手动调阈值用） ----------------
@@ -122,7 +192,7 @@ public class ToolApp {
             } finally {
                 imp.flush();
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             json = "{\"ok\":false,\"error\":\"" + esc(e.toString()) + "\"}";
         }
         send(ex, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
@@ -130,17 +200,27 @@ public class ToolApp {
 
     // ---------------- 扫描本地文件夹 ----------------
     static void scanHandler(HttpExchange ex) throws IOException {
-        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) { send(ex, 405, "text/plain", "".getBytes()); return; }
-        String dirRaw = ex.getRequestHeaders().getFirst("X-Dir");
-        String algo = ex.getRequestHeaders().getFirst("X-Algo");
-        String chan = ex.getRequestHeaders().getFirst("X-Channel");
+        boolean isGet = "GET".equalsIgnoreCase(ex.getRequestMethod());
+        if (!isGet && !"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            send(ex, 405, "text/plain", "".getBytes()); return;
+        }
+        // POST 走请求头；GET 走 query（个别安全软件会拦 POST，作为降级通道）
+        String dirRaw, algo, chan;
+        if (isGet) {
+            Map<String, String> q = query(ex.getRequestURI().getRawQuery());
+            dirRaw = q.get("dir"); algo = q.get("algo"); chan = q.get("chan");
+        } else {
+            dirRaw = ex.getRequestHeaders().getFirst("X-Dir");
+            algo = ex.getRequestHeaders().getFirst("X-Algo");
+            chan = ex.getRequestHeaders().getFirst("X-Channel");
+        }
         if (algo == null || algo.isEmpty()) algo = "Default";
-        if (chan == null) chan = "M";
+        if (chan == null || chan.isEmpty()) chan = "M";
         String json;
         try {
             String dir = URLDecoder.decode(dirRaw == null ? "" : dirRaw, "UTF-8").trim();
             json = scan(dir, algo, chan);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             json = "{\"ok\":false,\"error\":\"" + esc(e.toString()) + "\"}";
         }
         send(ex, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
@@ -239,7 +319,7 @@ public class ToolApp {
         String json;
         try {
             json = analyze(data, name, algo, useRed);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             json = "{\"ok\":false,\"error\":\"" + esc(e.toString()) + "\"}";
         }
         send(ex, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
@@ -258,7 +338,12 @@ public class ToolApp {
             String lower = name.toLowerCase();
             String ext = lower.endsWith(".png") ? ".png"
                     : (lower.endsWith(".tif") || lower.endsWith(".tiff")) ? ".tif" : ".jpg";
-            tmp = Files.createTempFile("ijq_", ext);
+            try {
+                tmp = Files.createTempFile("ijq_", ext);
+            } catch (IOException noTemp) {
+                // 企业电脑常把 TEMP 重定向到不可写目录，退回程序自身目录
+                tmp = Files.createTempFile(Paths.get(".").toAbsolutePath(), "ijq_", ext);
+            }
             Files.write(tmp, data);
             imp = IJ.openImage(tmp.toAbsolutePath().toString());
             if (imp == null) return "{\"ok\":false,\"error\":\"无法读取图片\"}";

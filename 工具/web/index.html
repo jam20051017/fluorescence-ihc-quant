@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>荧光组化定量 · ImageJ</title>
+<title>荧光定量 · ImageJ</title>
 <style>
 :root{
   --bg:#f5f7fa; --card:#ffffff; --line:#e6eaf1; --ink:#1c2330; --muted:#6d7789;
@@ -110,8 +110,8 @@ tbody tr.first td{border-top:1px solid #eef1f6}
 <body>
 <div class="wrap">
   <header>
-    <h1>荧光组化定量 <span>· ImageJ</span></h1>
-    <div class="sub">阈值与测量全部由 ImageJ 完成：<code>Auto Threshold</code> → <code>Analyze &gt; Measure</code>，本工具只负责批量跑和出表。</div>
+    <h1>荧光定量 <span>· ImageJ</span></h1>
+    <div class="sub">荧光切片（暗背景、亮信号）：<code>Split Channels → Red</code> → <code>8-bit</code> → <code>Auto Threshold</code> → <code>Measure</code>，阈值与测量全部由 ImageJ 完成。</div>
   </header>
 
   <div class="card">
@@ -155,7 +155,7 @@ tbody tr.first td{border-top:1px solid #eef1f6}
 
     <div class="pathrow">
       <span class="or">或者直接读本地文件夹：</span>
-      <input id="dirpath" placeholder="粘贴路径，例如  D:\实验\荧光组化  （子文件夹 = 分组）">
+      <input id="dirpath" placeholder="粘贴路径，例如  D:\实验\荧光切片  （子文件夹 = 分组）">
       <button class="btn ghost" id="scan">扫描并出表</button>
     </div>
 
@@ -199,6 +199,37 @@ let results = [];
 function toast(msg){
   const t = $('#toast'); t.textContent = msg; t.classList.add('on');
   clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('on'), 2200);
+}
+
+/* 全部失败时给出可执行的排查信息 */
+async function showFatal(fails, algo, chan){
+  let ping = '';
+  try {
+    const p = await fetch('/api/ping', {cache:'no-store'});
+    const t = await p.text();
+    ping = '后台在线（' + t.slice(0, 260) + '）';
+  } catch(e){
+    ping = '后台无响应：' + (e && e.message ? e.message : e);
+  }
+  const box = document.createElement('div');
+  box.id = 'fatal';
+  box.style.cssText = 'margin-top:16px;padding:16px 20px;border:1px solid #f0c4c4;background:#fff8f8;' +
+    'border-radius:12px;font-size:13px;line-height:1.85;color:#8a2b2b;white-space:pre-wrap;word-break:break-all';
+  box.textContent =
+    '分析全部失败（' + fails.length + ' 张）\n' +
+    '自检：' + ping + '\n' +
+    '错误明细：\n' + fails.slice(0, 6).map(s => '  · ' + s).join('\n') +
+    (fails.length > 6 ? '\n  · ……' : '') + '\n\n' +
+    '按这四条排查，基本都能解决：\n' +
+    '  1) 黑色命令行窗口关了 → 重新双击「启动.bat」，再刷新本页。\n' +
+    '  2) 浏览器/杀毒软件拦了上传 → 改用上方「直接读本地文件夹」，粘贴文件夹路径，绕开上传。\n' +
+    '  3) 窗口里打印的端口不是当前地址（如 8776）→ 用窗口那行地址重新打开。\n' +
+    '  4) 图片是 .heic / .czi / .svs 等格式 → 先另存为 jpg 或 tif 再分析。';
+  const old = document.getElementById('fatal');
+  if (old) old.remove();
+  const anchor = document.getElementById('progress');
+  anchor.parentNode.insertBefore(box, anchor.nextSibling);
+  box.scrollIntoView({block:'center'});
 }
 function groupName(dir){
   const d = (dir || '').trim();
@@ -296,10 +327,21 @@ runBtn.addEventListener('click', async () => {
   }
   list.sort((a,b)=> natSort(a.group,b.group) || natSort(a.sample,b.sample));
 
+  try {
+    const pr = await fetch('/api/ping', {cache:'no-store'});
+    if (!pr.ok) throw new Error('HTTP ' + pr.status);
+  } catch(e){
+    runBtn.disabled = false;
+    $('#progress').classList.remove('on');
+    await showFatal(['后台服务没有响应：' + (e.message || e)], algo, chan);
+    return;
+  }
+
   runBtn.disabled = true;
   $('#progress').classList.add('on');
   $('#result').classList.remove('on');
   results = [];
+  const fails = [];
   let done = 0;
   const total = list.length;
   $('#pcount').textContent = `0 / ${total}`;
@@ -310,26 +352,39 @@ runBtn.addEventListener('click', async () => {
     while (queue.length){
       const item = queue.shift();
       $('#ptext').textContent = `正在分析 ${item.sample}…`;
-      try {
-        const buf = await item.file.arrayBuffer();
-        const r = await fetch('/api/one', {
-          method:'POST', body: buf,
-          headers: {
-            'X-File-Name': encodeURIComponent(item.file.name),
-            'X-Algo': algo,
-            'X-Channel': 'R'
-          }
-        });
-        const j = await r.json();
-        if (j.ok) results.push({...item, ...j});
-        else toast(`${item.sample}: ${j.error}`);
-      } catch(err){ toast(`${item.sample} 分析失败`); }
+      let oneOk = false, oneErr = '';
+      for (let attempt = 0; attempt < 2 && !oneOk; attempt++){
+        try {
+          const buf = await item.file.arrayBuffer();
+          const r = await fetch('/api/one', {
+            method:'POST', body: buf,
+            headers: {'X-File-Name': encodeURIComponent(item.file.name), 'X-Algo': algo, 'X-Channel': 'R'}
+          });
+          const txt = await r.text();
+          let j = null;
+          try { j = JSON.parse(txt); }
+          catch(e){ throw new Error('服务返回非 JSON 内容（HTTP ' + r.status + '）'); }
+          if (j.ok){ results.push({...item, ...j}); oneOk = true; }
+          else { oneErr = j.error || ('HTTP ' + r.status); }
+        } catch(err){
+          oneErr = (err && err.message) ? err.message : String(err);
+          if (attempt === 0) await new Promise(r => setTimeout(r, 500));
+        }
+      }
+      if (!oneOk) fails.push(`${item.sample} → ${oneErr}`);
       done++;
       $('#pcount').textContent = `${done} / ${total}`;
       $('#barfill').style.width = (done/total*100).toFixed(1) + '%';
     }
   };
   await Promise.all(Array.from({length: Math.min(3, total)}, worker));
+
+  if (!results.length && fails.length){
+    await showFatal(fails, algo, chan);
+    runBtn.disabled = false;
+    $('#ptext').textContent = '全部失败';
+    return;
+  }
 
   renderResults();
   runBtn.disabled = false;
@@ -523,6 +578,24 @@ if (location.search.includes('demo=1')){
   renderResults();
 }
 
+
+/* 打开页面即确认后台在线，顺便显示版本 */
+(async function(){
+  const el = document.querySelector('.foot');
+  try {
+    const r = await fetch('/api/ping', {cache:'no-store'});
+    const p = await r.json();
+    if (el && p && p.ok)
+      el.textContent = '计算内核 ImageJ（ij.jar） · ' + p.app + ' ' + p.ver
+                     + ' · Java ' + p.java + ' · 端口 ' + p.port + ' · ' + p.imagej;
+  } catch(e){
+    if (el){
+      el.textContent = '后台服务未连接（' + (e && e.message ? e.message : e)
+                     + '）：请确认黑色的命令行窗口还开着，并刷新本页';
+      el.style.color = '#c0392b';
+    }
+  }
+})();
 </script>
 </body>
 </html>
