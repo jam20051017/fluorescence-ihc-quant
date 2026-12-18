@@ -1,5 +1,9 @@
 # ImageJ 定量工具（两套）
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](LICENSE)
+[![Java](https://img.shields.io/badge/Java-8%2B-ed8b00.svg?logo=openjdk&logoColor=white)](https://openjdk.org/)
+[![ImageJ](https://img.shields.io/badge/Algorithm-ImageJ-e97a1c.svg)](https://imagej.net/)
+
 同一套外壳、同一个 ImageJ 内核，按成像方式分成两个独立交付包。**算法全部调用 ImageJ，没有任何自研阈值或测量逻辑。**
 
 | | 荧光定量 | 免疫组化定量 |
@@ -71,3 +75,12 @@ jlink --add-modules java.base,java.desktop,jdk.httpserver --strip-debug \
 - 只支持 Windows 64 位
 - 自动阈值是全局阈值，同一张图里染色深浅跨度极大时，需手动调该张的阈值
 - IHC 若苏木素复染过重，蓝核可能被计入阳性。此时改选 Green 通道，或在结果表里调高阈值
+
+
+---
+
+## ⭐ 支持这个项目
+
+如果它帮你省下了时间，欢迎点个 **Star**，也欢迎提 Issue 或 PR —— 这能让更多需要它的人看到。
+
+- License: [MIT](./LICENSE)
