@@ -4,6 +4,8 @@
 [![Java](https://img.shields.io/badge/Java-8%2B-ed8b00.svg?logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![ImageJ](https://img.shields.io/badge/Algorithm-ImageJ-e97a1c.svg)](https://imagej.net/)
 
+> **EN:** Two ImageJ-based quantification packages (immunofluorescence and IHC) sharing one shell, with batch macros, workflows and result templates.
+
 同一套外壳、同一个 ImageJ 内核，按成像方式分成两个独立交付包。**算法全部调用 ImageJ，没有任何自研阈值或测量逻辑。**
 
 | | 荧光定量 | 免疫组化定量 |
